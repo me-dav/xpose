@@ -1,17 +1,24 @@
 {
   "expo": {
-    "name": "xpose",
+    "name": "Xpose",
     "slug": "xpose",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0D0D0F",
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "com.medav.xpose",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Xpose uses the camera to take photos that match your reference pose.",
+        "NSPhotoLibraryUsageDescription": "Xpose needs access to your photo library so you can import a reference photo.",
+        "NSPhotoLibraryAddUsageDescription": "Xpose saves the photos you capture to your photo library."
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0D0D0F",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -20,6 +27,21 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Xpose needs access to your photo library so you can import a reference photo."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Xpose needs access to your photo library so you can import a reference photo.",
+          "savePhotosPermission": "Xpose saves the photos you capture to your photo library."
+        }
+      ]
+    ]
   }
 }
