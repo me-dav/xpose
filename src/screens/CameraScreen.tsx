@@ -329,7 +329,7 @@ export default function CameraScreen() {
         );
         return;
       }
-      await MediaLibrary.saveToLibraryAsync(saved.uri);
+      await MediaLibrary.Asset.create(saved.uri);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       flashSaved();
     } catch (e) {
