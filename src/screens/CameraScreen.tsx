@@ -31,9 +31,15 @@ import {
   type FlashMode,
 } from 'react-native-vision-camera';
 
+import {
+  cutoutSubjectAsync,
+  isSubjectCutoutSupported,
+  type SubjectCutoutResult,
+} from '../../modules/subject-cutout';
 import { BottomDeck } from '../components/BottomDeck';
 import { GhostOverlay } from '../components/GhostOverlay';
 import { ProControlStrip } from '../components/ProControlStrip';
+import { ReferencePeek } from '../components/ReferencePeek';
 import { TopControlBar } from '../components/TopControlBar';
 import { colors, radii, spacing, type } from '../theme/dazzTheme';
 import {
@@ -41,8 +47,10 @@ import {
   type AspectRatioMode,
   type CameraPosition,
   type FlashSetting,
+  type GhostMode,
   type LensOption,
   type ReferencePhoto,
+  type SubjectStatus,
   type TimerSetting,
 } from '../types/camera';
 import {
@@ -57,7 +65,17 @@ import { loadSettings, saveSettings } from '../utils/storage';
 const FLASH_CYCLE: FlashSetting[] = ['off', 'auto', 'on'];
 const TIMER_CYCLE: TimerSetting[] = [0, 3, 5, 10];
 const ASPECT_CYCLE: AspectRatioMode[] = ['match', '4:3', '16:9', '1:1'];
+const GHOST_MODE_CYCLE: GhostMode[] = ['outline', 'cutout', 'full'];
 const RETICLE_SIZE = 72;
+
+const SUBJECT_HINTS: Record<SubjectStatus, string | null> = {
+  idle: null,
+  processing: 'FINDING SUBJECT…',
+  ready: null,
+  none: 'NO SUBJECT FOUND · SHOWING FULL PHOTO',
+  failed: 'CUTOUT FAILED · SHOWING FULL PHOTO',
+  unsupported: 'OUTLINE & CUTOUT NEED iOS 17+',
+};
 
 function nextIn<T>(list: readonly T[], current: T): T {
   const i = list.indexOf(current);
@@ -95,6 +113,7 @@ export default function CameraScreen() {
   const [aspectMode, setAspectMode] = useState<AspectRatioMode>(DEFAULT_SETTINGS.aspectMode);
   const [flash, setFlash] = useState<FlashSetting>(DEFAULT_SETTINGS.flash);
   const [timer, setTimer] = useState<TimerSetting>(DEFAULT_SETTINGS.timer);
+  const [ghostMode, setGhostMode] = useState<GhostMode>(DEFAULT_SETTINGS.ghostMode);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,6 +123,7 @@ export default function CameraScreen() {
       setAspectMode(s.aspectMode);
       setFlash(s.flash);
       setTimer(s.timer);
+      setGhostMode(s.ghostMode);
       setSettingsLoaded(true);
     });
     return () => {
@@ -114,16 +134,48 @@ export default function CameraScreen() {
   useEffect(() => {
     if (!settingsLoaded) return;
     const id = setTimeout(() => {
-      void saveSettings({ opacity, aspectMode, flash, timer });
+      void saveSettings({ opacity, aspectMode, flash, timer, ghostMode });
     }, 300);
     return () => clearTimeout(id);
-  }, [settingsLoaded, opacity, aspectMode, flash, timer]);
+  }, [settingsLoaded, opacity, aspectMode, flash, timer, ghostMode]);
 
   // ---- Reference overlay -------------------------------------------------------------------
   const [referencePhoto, setReferencePhoto] = useState<ReferencePhoto | null>(null);
   const [isLocked, setIsLocked] = useState(false);
   const [isFlipped, setIsFlipped] = useState(false);
   const [resetKey, setResetKey] = useState(0);
+  const [isPeeking, setIsPeeking] = useState(false);
+
+  // Subject lifted out of the reference, so the overlay can show just its outline/cutout
+  // instead of a second, competing background over the live preview.
+  const [subject, setSubject] = useState<SubjectCutoutResult | null>(null);
+  const [subjectStatus, setSubjectStatus] = useState<SubjectStatus>('idle');
+  const cutoutRequestId = useRef(0);
+
+  const startSubjectCutout = useCallback(async (uri: string) => {
+    const requestId = ++cutoutRequestId.current;
+    setSubject(null);
+    if (!isSubjectCutoutSupported()) {
+      setSubjectStatus('unsupported');
+      return;
+    }
+    setSubjectStatus('processing');
+    try {
+      const result = await cutoutSubjectAsync(uri);
+      if (requestId !== cutoutRequestId.current) return; // a newer photo was picked
+      setSubject(result);
+      setSubjectStatus(result ? 'ready' : 'none');
+    } catch (e) {
+      if (requestId !== cutoutRequestId.current) return;
+      console.warn('[Xpose] subject cutout failed', e);
+      setSubjectStatus('failed');
+    }
+  }, []);
+
+  const subjectReady = subjectStatus === 'ready' && subject != null;
+  const effectiveGhostMode: GhostMode = subjectReady ? ghostMode : 'full';
+  const overlayMode: GhostMode = isPeeking ? 'full' : effectiveGhostMode;
+  const ghostHint = referencePhoto ? SUBJECT_HINTS[subjectStatus] : null;
 
   // ---- Zoom / tune -------------------------------------------------------------------------
   const [zoom, setZoom] = useState(1);
@@ -402,17 +454,23 @@ export default function CameraScreen() {
       setReferencePhoto({ uri: asset.uri, width: asset.width, height: asset.height });
       setIsLocked(false);
       setIsFlipped(false);
+      setIsPeeking(false);
       setResetKey((k) => k + 1);
       void Haptics.selectionAsync();
+      void startSubjectCutout(asset.uri);
     } catch (e) {
       Alert.alert('Import failed', e instanceof Error ? e.message : String(e));
     }
-  }, []);
+  }, [startSubjectCutout]);
 
   const onClearReference = useCallback(() => {
+    cutoutRequestId.current += 1; // drop any cutout still in flight
     setReferencePhoto(null);
+    setSubject(null);
+    setSubjectStatus('idle');
     setIsLocked(false);
     setIsFlipped(false);
+    setIsPeeking(false);
     void Haptics.selectionAsync();
   }, []);
 
@@ -452,6 +510,15 @@ export default function CameraScreen() {
     setIsFlipped(false);
     void Haptics.selectionAsync();
   }, []);
+  const onCycleGhostMode = useCallback(() => {
+    setGhostMode((m) => nextIn(GHOST_MODE_CYCLE, m));
+    void Haptics.selectionAsync();
+  }, []);
+  const onPeekStart = useCallback(() => {
+    setIsPeeking(true);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, []);
+  const onPeekEnd = useCallback(() => setIsPeeking(false), []);
   const onExposureChange = useCallback(
     (ev: number) => setExposureBias(Math.min(maxEV, Math.max(minEV, ev))),
     [minEV, maxEV],
@@ -528,14 +595,30 @@ export default function CameraScreen() {
               </View>
             )}
 
-            {referencePhoto && (
+            {/* Hidden for the moment the subject is being lifted, so the full photo doesn't
+                flash over the preview before the outline is ready. */}
+            {referencePhoto && subjectStatus !== 'processing' && (
               <GhostOverlay
                 photo={referencePhoto}
+                subject={subjectReady ? subject : null}
+                mode={overlayMode}
                 opacity={opacity}
                 isFlipped={isFlipped}
                 isLocked={isLocked}
                 resetKey={resetKey}
               />
+            )}
+
+            {referencePhoto && subjectReady && effectiveGhostMode !== 'full' && (
+              <View style={styles.peek}>
+                <ReferencePeek
+                  photo={referencePhoto}
+                  isFlipped={isFlipped}
+                  isPeeking={isPeeking}
+                  onPeekStart={onPeekStart}
+                  onPeekEnd={onPeekEnd}
+                />
+              </View>
             )}
 
             <Animated.View pointerEvents="none" style={[styles.reticle, reticleStyle]}>
@@ -570,7 +653,13 @@ export default function CameraScreen() {
           <View style={styles.hudChip}>
             <View style={[styles.hudLed, referencePhoto && isLocked && styles.hudLedOn]} />
             <Text style={type.label}>
-              {referencePhoto ? (isLocked ? 'GHOST LOCKED' : 'GHOST LIVE') : 'NO REF'}
+              {!referencePhoto
+                ? 'NO REF'
+                : subjectStatus === 'processing'
+                  ? 'FINDING SUBJECT'
+                  : isLocked
+                    ? 'GHOST LOCKED'
+                    : 'GHOST LIVE'}
             </Text>
           </View>
           <Animated.View style={[styles.savedPill, savedStyle]}>
@@ -581,6 +670,10 @@ export default function CameraScreen() {
 
       <ProControlStrip
         hasReference={!!referencePhoto}
+        ghostMode={effectiveGhostMode}
+        canChangeGhostMode={subjectReady}
+        onCycleGhostMode={onCycleGhostMode}
+        ghostHint={ghostHint}
         opacity={opacity}
         onOpacityChange={setOpacity}
         onOpacityCommit={setOpacity}
@@ -694,6 +787,11 @@ const styles = StyleSheet.create({
   cornerTR: { top: 8, right: 8, borderTopWidth: 1.5, borderRightWidth: 1.5 },
   cornerBL: { bottom: 8, left: 8, borderBottomWidth: 1.5, borderLeftWidth: 1.5 },
   cornerBR: { bottom: 8, right: 8, borderBottomWidth: 1.5, borderRightWidth: 1.5 },
+  peek: {
+    position: 'absolute',
+    right: 12,
+    bottom: 12,
+  },
   countdown: {
     ...type.display,
     fontSize: 120,

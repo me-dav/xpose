@@ -3,14 +3,26 @@ import React, { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, radii, spacing, type } from '../theme/dazzTheme';
-import { WB_MAX_KELVIN, WB_MIN_KELVIN } from '../types/camera';
+import { WB_MAX_KELVIN, WB_MIN_KELVIN, type GhostMode } from '../types/camera';
 import { RulerSlider, SliderReadout } from './RulerSlider';
 
 type Tab = 'GHOST' | 'TUNE';
 
+const GHOST_MODE_KEYS: Record<GhostMode, { icon: keyof typeof Ionicons.glyphMap; label: string }> = {
+  outline: { icon: 'body-outline', label: 'OUTLINE' },
+  cutout: { icon: 'body', label: 'CUTOUT' },
+  full: { icon: 'image-outline', label: 'FULL' },
+};
+
 interface Props {
   // GHOST
   hasReference: boolean;
+  /** Mode currently drawn (already `full` when no subject is available). */
+  ghostMode: GhostMode;
+  canChangeGhostMode: boolean;
+  onCycleGhostMode: () => void;
+  /** Status line under the buttons (e.g. why only FULL is available). */
+  ghostHint: string | null;
   opacity: number;
   onOpacityChange: (value: number) => void;
   onOpacityCommit: (value: number) => void;
@@ -63,6 +75,10 @@ function ProControlStripImpl(props: Props) {
 
 function GhostPanel({
   hasReference,
+  ghostMode,
+  canChangeGhostMode,
+  onCycleGhostMode,
+  ghostHint,
   opacity,
   onOpacityChange,
   onOpacityCommit,
@@ -73,6 +89,8 @@ function GhostPanel({
   onResetOverlay,
 }: Props) {
   const disabled = !hasReference;
+  const modeKey = GHOST_MODE_KEYS[ghostMode];
+  const hint = !hasReference ? 'IMPORT A REFERENCE TO ENABLE GHOST' : ghostHint;
   return (
     <View style={styles.panel}>
       <View style={styles.row}>
@@ -94,6 +112,13 @@ function GhostPanel({
       </View>
       <View style={styles.buttonRow}>
         <KeyButton
+          icon={modeKey.icon}
+          label={modeKey.label}
+          active={hasReference && ghostMode !== 'full'}
+          disabled={disabled || !canChangeGhostMode}
+          onPress={onCycleGhostMode}
+        />
+        <KeyButton
           icon={isLocked ? 'lock-closed' : 'lock-open-outline'}
           label={isLocked ? 'LOCKED' : 'UNLOCK'}
           active={isLocked}
@@ -110,9 +135,7 @@ function GhostPanel({
         />
         <KeyButton icon="refresh" label="RESET" disabled={disabled} onPress={onResetOverlay} />
       </View>
-      {!hasReference && (
-        <Text style={[type.label, styles.hint]}>IMPORT A REFERENCE TO ENABLE GHOST</Text>
-      )}
+      {hint != null && <Text style={[type.label, styles.hint]}>{hint}</Text>}
     </View>
   );
 }
@@ -217,7 +240,14 @@ function KeyButton({ icon, label, active, glow, disabled, onPress }: KeyButtonPr
       ]}
     >
       <Ionicons name={icon} size={16} color={active ? colors.amber : colors.silver} />
-      <Text style={[type.label, styles.keyLabel, active && styles.amber]}>{label}</Text>
+      <Text
+        style={[type.label, styles.keyLabel, active && styles.amber]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -292,7 +322,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
+    paddingHorizontal: 4,
     height: 34,
     borderRadius: radii.sm,
     backgroundColor: colors.chassis,
@@ -315,6 +346,7 @@ const styles = StyleSheet.create({
   },
   keyLabel: {
     color: colors.silver,
+    flexShrink: 1,
   },
   resetChip: {
     minWidth: 76,

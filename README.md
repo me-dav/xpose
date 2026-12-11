@@ -7,6 +7,7 @@ Built with Expo SDK 58, React Native 0.88, TypeScript and `react-native-vision-c
 ## Features
 
 - **Ghost overlay**: import any photo, then drag and pinch to align it. Set opacity from 0 to 100%, flip it horizontally, reset it, or lock it in place.
+- **Subject-only ghost** (iOS 17+): on import, the subject is lifted out of the photo on-device (Vision). The ghost can show just its **OUTLINE** (default), the **CUTOUT** without background, or the **FULL** photo. In OUTLINE/CUTOUT a thumbnail of the full reference sits in the corner; press and hold it to peek at the full photo. On older iOS, or when no subject is found, the ghost falls back to FULL.
 - **Clean capture**: the overlay is never in the saved photo. The shot is center-cropped to the active ratio and saved to Apple Photos automatically.
 - **Aspect ratios**: `MATCH` (uses the reference photo's ratio), `4:3`, `16:9`, `1:1`.
 - **Flash** (`OFF`/`AUTO`/`ON`), **self-timer** (`3s`/`5s`/`10s`, cancel by tapping the shutter again) and **front/back flip**.
@@ -20,7 +21,8 @@ Built with Expo SDK 58, React Native 0.88, TypeScript and `react-native-vision-c
 ```
 App.tsx                     Root (gesture handler, safe area, status bar)
 src/screens/CameraScreen    Camera, capture pipeline, state
-src/components/             TopControlBar, GhostOverlay, ProControlStrip, RulerSlider, BottomDeck
+src/components/             TopControlBar, GhostOverlay, ReferencePeek, ProControlStrip, RulerSlider, BottomDeck
+modules/subject-cutout/     Local Expo module (Swift, iOS 17+): Vision subject cutout + outline PNGs
 src/utils/                  aspectRatio, lens, storage
 src/theme/dazzTheme.ts      Colors & typography
 src/types/camera.ts         Shared types
@@ -39,12 +41,15 @@ npx eas-cli@latest build --profile development --platform ios
 
 Checks: `npx tsc --noEmit` and `npx expo lint`.
 
-## Installing the IPA with SideStore
+## Installing the IPA with Sideloadly
 
 Each push to `main` (or a manual run of **Build unsigned iOS IPA**) runs `.github/workflows/ios-ipa.yml`. It builds an **unsigned** `Xpose.ipa` and attaches it to a GitHub Release and to the workflow artifacts.
 
-1. Install and set up [SideStore](https://sidestore.io) on your iPhone (pairing file + Apple ID).
-2. Download `Xpose.ipa` from the latest GitHub Release on the iPhone.
-3. Open SideStore → **My Apps** → **+**, and pick `Xpose.ipa`. SideStore re-signs it with your Apple ID.
-4. On first launch, allow Camera and Photos access.
-5. Free Apple IDs need the app refreshed in SideStore every 7 days.
+1. Install [Sideloadly](https://sideloadly.io) on a Mac (or on Windows, with the web versions of iTunes and iCloud).
+2. Download `Xpose.ipa` from the latest GitHub Release.
+3. Connect the iPhone (trust the computer), drag `Xpose.ipa` into Sideloadly, enter your Apple ID and press **Start**.
+4. On the iPhone: Settings → General → VPN & Device Management → trust your Apple ID; then turn on Settings → Privacy & Security → Developer Mode.
+5. On first launch, allow Camera and Photos access.
+6. Free Apple IDs expire after 7 days: sideload again (USB or same Wi-Fi) or enable Sideloadly's auto refresh.
+
+SideStore also works in principle, but its on-device refresh depends on LocalDevVPN, which was pulled from the App Store in December 2026.

@@ -7,10 +7,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import type { ReferencePhoto } from '../types/camera';
+import type { GhostMode, ReferencePhoto } from '../types/camera';
 
 interface Props {
   photo: ReferencePhoto;
+  /** Subject layers lifted from `photo` (same canvas/aspect), or null to only allow `full`. */
+  subject: { cutoutUri: string; outlineUri: string } | null;
+  /** Which layer is visible. Falls back to `full` when `subject` is null. */
+  mode: GhostMode;
   /** 0..1 */
   opacity: number;
   isFlipped: boolean;
@@ -22,7 +26,8 @@ interface Props {
 const MIN_SCALE = 0.3;
 const MAX_SCALE = 6;
 
-function GhostOverlayImpl({ photo, opacity, isFlipped, isLocked, resetKey }: Props) {
+function GhostOverlayImpl({ photo, subject, mode, opacity, isFlipped, isLocked, resetKey }: Props) {
+  const visible: GhostMode = subject ? mode : 'full';
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const savedX = useSharedValue(0);
@@ -85,13 +90,31 @@ function GhostOverlayImpl({ photo, opacity, isFlipped, isLocked, resetKey }: Pro
           pointerEvents={isLocked ? 'none' : 'auto'}
           collapsable={false}
         >
+          {/* All layers stay mounted (only the active one is shown) so switching modes or
+              peeking at the full photo is instant. They share one canvas, so they line up. */}
           <Animated.View style={[StyleSheet.absoluteFill, animatedStyle]}>
             <Image
               source={{ uri: photo.uri }}
-              style={styles.image}
+              style={[styles.image, visible !== 'full' && styles.hidden]}
               resizeMode="contain"
               fadeDuration={0}
             />
+            {subject && (
+              <>
+                <Image
+                  source={{ uri: subject.cutoutUri }}
+                  style={[styles.image, visible !== 'cutout' && styles.hidden]}
+                  resizeMode="contain"
+                  fadeDuration={0}
+                />
+                <Image
+                  source={{ uri: subject.outlineUri }}
+                  style={[styles.image, visible !== 'outline' && styles.hidden]}
+                  resizeMode="contain"
+                  fadeDuration={0}
+                />
+              </>
+            )}
           </Animated.View>
         </Animated.View>
       </GestureDetector>
@@ -101,8 +124,14 @@ function GhostOverlayImpl({ photo, opacity, isFlipped, isLocked, resetKey }: Pro
 
 const styles = StyleSheet.create({
   image: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
     width: '100%',
     height: '100%',
+  },
+  hidden: {
+    opacity: 0,
   },
 });
 

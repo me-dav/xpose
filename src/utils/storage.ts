@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   type AspectRatioMode,
   type FlashSetting,
+  type GhostMode,
   type SavedCameraSettings,
   type TimerSetting,
 } from '../types/camera';
@@ -13,6 +14,7 @@ const STORAGE_KEY = '@xpose/settings/v1';
 const ASPECT_MODES: readonly AspectRatioMode[] = ['match', '4:3', '16:9', '1:1'];
 const FLASH_MODES: readonly FlashSetting[] = ['off', 'auto', 'on'];
 const TIMERS: readonly TimerSetting[] = [0, 3, 5, 10];
+const GHOST_MODES: readonly GhostMode[] = ['outline', 'cutout', 'full'];
 
 function sanitize(raw: unknown): SavedCameraSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
@@ -30,7 +32,10 @@ function sanitize(raw: unknown): SavedCameraSettings {
   const timer = TIMERS.includes(r.timer as TimerSetting)
     ? (r.timer as TimerSetting)
     : DEFAULT_SETTINGS.timer;
-  return { opacity, aspectMode, flash, timer };
+  const ghostMode = GHOST_MODES.includes(r.ghostMode as GhostMode)
+    ? (r.ghostMode as GhostMode)
+    : DEFAULT_SETTINGS.ghostMode;
+  return { opacity, aspectMode, flash, timer, ghostMode };
 }
 
 export async function loadSettings(): Promise<SavedCameraSettings> {

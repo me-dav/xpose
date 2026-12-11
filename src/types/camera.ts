@@ -24,6 +24,17 @@ export interface ReferencePhoto {
 }
 
 /**
+ * How the reference is drawn over the viewfinder:
+ * - outline: only the subject's contour line
+ * - cutout: the subject without its background
+ * - full: the whole photo
+ */
+export type GhostMode = 'outline' | 'cutout' | 'full';
+
+/** Progress of lifting the subject out of the current reference photo. */
+export type SubjectStatus = 'idle' | 'processing' | 'ready' | 'none' | 'failed' | 'unsupported';
+
+/**
  * Manual "tune" values applied to the camera. Kept as a preset shape so that
  * future named looks (e.g. "Golden Hour", "Tungsten") can be stored and applied.
  */
@@ -42,6 +53,7 @@ export interface SavedCameraSettings {
   aspectMode: AspectRatioMode;
   flash: FlashSetting;
   timer: TimerSetting;
+  ghostMode: GhostMode;
 }
 
 export const DEFAULT_SETTINGS: SavedCameraSettings = {
@@ -49,6 +61,7 @@ export const DEFAULT_SETTINGS: SavedCameraSettings = {
   aspectMode: 'match',
   flash: 'off',
   timer: 0,
+  ghostMode: 'outline',
 };
 
 export const NEUTRAL_TUNE: CameraTunePreset = {
