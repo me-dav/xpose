@@ -35,7 +35,11 @@ function sanitize(raw: unknown): SavedCameraSettings {
   const ghostMode = GHOST_MODES.includes(r.ghostMode as GhostMode)
     ? (r.ghostMode as GhostMode)
     : DEFAULT_SETTINGS.ghostMode;
-  return { opacity, aspectMode, flash, timer, ghostMode };
+  const controlsCollapsed =
+    typeof r.controlsCollapsed === 'boolean'
+      ? r.controlsCollapsed
+      : DEFAULT_SETTINGS.controlsCollapsed;
+  return { opacity, aspectMode, flash, timer, ghostMode, controlsCollapsed };
 }
 
 export async function loadSettings(): Promise<SavedCameraSettings> {

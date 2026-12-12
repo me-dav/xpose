@@ -54,6 +54,8 @@ export interface SavedCameraSettings {
   flash: FlashSetting;
   timer: TimerSetting;
   ghostMode: GhostMode;
+  /** GHOST/TUNE panel folded down to its tab row, giving the viewfinder more room. */
+  controlsCollapsed: boolean;
 }
 
 export const DEFAULT_SETTINGS: SavedCameraSettings = {
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: SavedCameraSettings = {
   flash: 'off',
   timer: 0,
   ghostMode: 'outline',
+  controlsCollapsed: false,
 };
 
 export const NEUTRAL_TUNE: CameraTunePreset = {

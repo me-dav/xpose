@@ -15,6 +15,9 @@ const GHOST_MODE_KEYS: Record<GhostMode, { icon: keyof typeof Ionicons.glyphMap;
 };
 
 interface Props {
+  /** Panel folded down to just the tab row so the viewfinder can grow. */
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
   // GHOST
   hasReference: boolean;
   /** Mode currently drawn (already `full` when no subject is available). */
@@ -47,17 +50,22 @@ const formatKelvin = (k: number | null) => (k == null ? 'AUTO' : `${Math.round(k
 const WB_NEUTRAL = 5500;
 
 function ProControlStripImpl(props: Props) {
+  const { collapsed, onToggleCollapsed } = props;
   const [tab, setTab] = useState<Tab>('GHOST');
 
   return (
     <View style={styles.strip}>
-      <View style={styles.tabs}>
+      <View style={[styles.tabs, collapsed && styles.tabsCollapsed]}>
         {(['GHOST', 'TUNE'] as const).map((t) => {
-          const active = t === tab;
+          const active = !collapsed && t === tab;
           return (
             <Pressable
               key={t}
-              onPress={() => setTab(t)}
+              onPress={() => {
+                setTab(t);
+                // Tapping a tab while folded opens the panel straight onto it.
+                if (collapsed) onToggleCollapsed();
+              }}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               style={[styles.tab, active && styles.tabActive]}
@@ -67,8 +75,21 @@ function ProControlStripImpl(props: Props) {
             </Pressable>
           );
         })}
+        <Pressable
+          onPress={onToggleCollapsed}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={collapsed ? 'Show controls' : 'Hide controls'}
+          style={({ pressed }) => [styles.collapseButton, pressed && styles.pressed]}
+        >
+          <Ionicons
+            name={collapsed ? 'chevron-up' : 'chevron-down'}
+            size={16}
+            color={colors.silver}
+          />
+        </Pressable>
       </View>
-      {tab === 'GHOST' ? <GhostPanel {...props} /> : <TunePanel {...props} />}
+      {!collapsed && (tab === 'GHOST' ? <GhostPanel {...props} /> : <TunePanel {...props} />)}
     </View>
   );
 }
@@ -265,6 +286,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     gap: spacing.sm,
+    alignItems: 'center',
+  },
+  tabsCollapsed: {
+    paddingBottom: spacing.sm,
+  },
+  collapseButton: {
+    marginLeft: 'auto',
+    width: 34,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.bezel,
+    backgroundColor: colors.chassis,
   },
   tab: {
     flexDirection: 'row',

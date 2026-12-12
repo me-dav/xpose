@@ -39,7 +39,6 @@ import {
 import { BottomDeck } from '../components/BottomDeck';
 import { GhostOverlay } from '../components/GhostOverlay';
 import { ProControlStrip } from '../components/ProControlStrip';
-import { ReferencePeek } from '../components/ReferencePeek';
 import { TopControlBar } from '../components/TopControlBar';
 import { colors, radii, spacing, type } from '../theme/dazzTheme';
 import {
@@ -114,6 +113,7 @@ export default function CameraScreen() {
   const [flash, setFlash] = useState<FlashSetting>(DEFAULT_SETTINGS.flash);
   const [timer, setTimer] = useState<TimerSetting>(DEFAULT_SETTINGS.timer);
   const [ghostMode, setGhostMode] = useState<GhostMode>(DEFAULT_SETTINGS.ghostMode);
+  const [controlsCollapsed, setControlsCollapsed] = useState(DEFAULT_SETTINGS.controlsCollapsed);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,6 +124,7 @@ export default function CameraScreen() {
       setFlash(s.flash);
       setTimer(s.timer);
       setGhostMode(s.ghostMode);
+      setControlsCollapsed(s.controlsCollapsed);
       setSettingsLoaded(true);
     });
     return () => {
@@ -134,17 +135,16 @@ export default function CameraScreen() {
   useEffect(() => {
     if (!settingsLoaded) return;
     const id = setTimeout(() => {
-      void saveSettings({ opacity, aspectMode, flash, timer, ghostMode });
+      void saveSettings({ opacity, aspectMode, flash, timer, ghostMode, controlsCollapsed });
     }, 300);
     return () => clearTimeout(id);
-  }, [settingsLoaded, opacity, aspectMode, flash, timer, ghostMode]);
+  }, [settingsLoaded, opacity, aspectMode, flash, timer, ghostMode, controlsCollapsed]);
 
   // ---- Reference overlay -------------------------------------------------------------------
   const [referencePhoto, setReferencePhoto] = useState<ReferencePhoto | null>(null);
   const [isLocked, setIsLocked] = useState(false);
   const [isFlipped, setIsFlipped] = useState(false);
   const [resetKey, setResetKey] = useState(0);
-  const [isPeeking, setIsPeeking] = useState(false);
 
   // Subject lifted out of the reference, so the overlay can show just its outline/cutout
   // instead of a second, competing background over the live preview.
@@ -174,7 +174,6 @@ export default function CameraScreen() {
 
   const subjectReady = subjectStatus === 'ready' && subject != null;
   const effectiveGhostMode: GhostMode = subjectReady ? ghostMode : 'full';
-  const overlayMode: GhostMode = isPeeking ? 'full' : effectiveGhostMode;
   const ghostHint = referencePhoto ? SUBJECT_HINTS[subjectStatus] : null;
 
   // ---- Zoom / tune -------------------------------------------------------------------------
@@ -454,7 +453,6 @@ export default function CameraScreen() {
       setReferencePhoto({ uri: asset.uri, width: asset.width, height: asset.height });
       setIsLocked(false);
       setIsFlipped(false);
-      setIsPeeking(false);
       setResetKey((k) => k + 1);
       void Haptics.selectionAsync();
       void startSubjectCutout(asset.uri);
@@ -470,7 +468,6 @@ export default function CameraScreen() {
     setSubjectStatus('idle');
     setIsLocked(false);
     setIsFlipped(false);
-    setIsPeeking(false);
     void Haptics.selectionAsync();
   }, []);
 
@@ -514,11 +511,10 @@ export default function CameraScreen() {
     setGhostMode((m) => nextIn(GHOST_MODE_CYCLE, m));
     void Haptics.selectionAsync();
   }, []);
-  const onPeekStart = useCallback(() => {
-    setIsPeeking(true);
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  const onToggleControls = useCallback(() => {
+    setControlsCollapsed((c) => !c);
+    void Haptics.selectionAsync();
   }, []);
-  const onPeekEnd = useCallback(() => setIsPeeking(false), []);
   const onExposureChange = useCallback(
     (ev: number) => setExposureBias(Math.min(maxEV, Math.max(minEV, ev))),
     [minEV, maxEV],
@@ -601,24 +597,12 @@ export default function CameraScreen() {
               <GhostOverlay
                 photo={referencePhoto}
                 subject={subjectReady ? subject : null}
-                mode={overlayMode}
+                mode={effectiveGhostMode}
                 opacity={opacity}
                 isFlipped={isFlipped}
                 isLocked={isLocked}
                 resetKey={resetKey}
               />
-            )}
-
-            {referencePhoto && subjectReady && effectiveGhostMode !== 'full' && (
-              <View style={styles.peek}>
-                <ReferencePeek
-                  photo={referencePhoto}
-                  isFlipped={isFlipped}
-                  isPeeking={isPeeking}
-                  onPeekStart={onPeekStart}
-                  onPeekEnd={onPeekEnd}
-                />
-              </View>
             )}
 
             <Animated.View pointerEvents="none" style={[styles.reticle, reticleStyle]}>
@@ -669,6 +653,8 @@ export default function CameraScreen() {
       </View>
 
       <ProControlStrip
+        collapsed={controlsCollapsed}
+        onToggleCollapsed={onToggleControls}
         hasReference={!!referencePhoto}
         ghostMode={effectiveGhostMode}
         canChangeGhostMode={subjectReady}
@@ -711,6 +697,9 @@ export default function CameraScreen() {
 }
 
 const CORNER = 18;
+const FRAME_RADIUS = 22;
+const CORNER_INSET = 10;
+const CORNER_RADIUS = FRAME_RADIUS - CORNER_INSET;
 
 const styles = StyleSheet.create({
   root: {
@@ -747,6 +736,10 @@ const styles = StyleSheet.create({
   viewfinder: {
     position: 'absolute',
     overflow: 'hidden',
+    // Rounds only the on-screen preview; the saved photo comes straight from the sensor
+    // and keeps square corners.
+    borderRadius: FRAME_RADIUS,
+    borderCurve: 'continuous',
     backgroundColor: colors.black,
   },
   reticle: {
@@ -783,14 +776,34 @@ const styles = StyleSheet.create({
     height: CORNER,
     borderColor: 'rgba(229, 229, 234, 0.7)',
   },
-  cornerTL: { top: 8, left: 8, borderTopWidth: 1.5, borderLeftWidth: 1.5 },
-  cornerTR: { top: 8, right: 8, borderTopWidth: 1.5, borderRightWidth: 1.5 },
-  cornerBL: { bottom: 8, left: 8, borderBottomWidth: 1.5, borderLeftWidth: 1.5 },
-  cornerBR: { bottom: 8, right: 8, borderBottomWidth: 1.5, borderRightWidth: 1.5 },
-  peek: {
-    position: 'absolute',
-    right: 12,
-    bottom: 12,
+  // Brackets follow the frame's curve so they sit parallel to the rounded corners.
+  cornerTL: {
+    top: CORNER_INSET,
+    left: CORNER_INSET,
+    borderTopWidth: 1.5,
+    borderLeftWidth: 1.5,
+    borderTopLeftRadius: CORNER_RADIUS,
+  },
+  cornerTR: {
+    top: CORNER_INSET,
+    right: CORNER_INSET,
+    borderTopWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderTopRightRadius: CORNER_RADIUS,
+  },
+  cornerBL: {
+    bottom: CORNER_INSET,
+    left: CORNER_INSET,
+    borderBottomWidth: 1.5,
+    borderLeftWidth: 1.5,
+    borderBottomLeftRadius: CORNER_RADIUS,
+  },
+  cornerBR: {
+    bottom: CORNER_INSET,
+    right: CORNER_INSET,
+    borderBottomWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderBottomRightRadius: CORNER_RADIUS,
   },
   countdown: {
     ...type.display,
