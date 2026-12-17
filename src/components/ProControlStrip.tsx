@@ -2,11 +2,33 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { canExportLook, type Look } from '../looks/looks';
 import { colors, radii, spacing, type } from '../theme/dazzTheme';
 import { WB_MAX_KELVIN, WB_MIN_KELVIN, type GhostMode } from '../types/camera';
+import { LookChips } from './LookControls';
 import { RulerSlider, SliderReadout } from './RulerSlider';
 
-type Tab = 'GHOST' | 'TUNE';
+type Tab = 'GHOST' | 'TUNE' | 'LOOK';
+const TABS: readonly Tab[] = ['GHOST', 'TUNE', 'LOOK'];
+
+/**
+ * Live look settings, like Blackmagic's LUT menu: the chosen look can be shown on the
+ * viewfinder (DISPLAY) and is tagged on every shot; it is only rendered into the photo when
+ * the shot is exported from the album with the look.
+ */
+export interface LookPanelProps {
+  looks: readonly Look[];
+  selected: Look | null;
+  onSelect: (look: Look | null) => void;
+  onImport: () => void;
+  onRemove: (look: Look) => void;
+  onExport: (look: Look) => void;
+  intensity: number;
+  onIntensityChange: (value: number) => void;
+  /** Show the look on the viewfinder. */
+  display: boolean;
+  onToggleDisplay: () => void;
+}
 
 const GHOST_MODE_KEYS: Record<GhostMode, { icon: keyof typeof Ionicons.glyphMap; label: string }> = {
   outline: { icon: 'body-outline', label: 'OUTLINE' },
@@ -43,6 +65,8 @@ interface Props {
   whiteBalanceKelvin: number | null;
   supportsWhiteBalance: boolean;
   onWhiteBalanceChange: (kelvin: number | null) => void;
+  // LOOK
+  look: LookPanelProps;
 }
 
 const formatEV = (ev: number) => `${ev > 0 ? '+' : ev < 0 ? '−' : ''}${Math.abs(ev).toFixed(1)} EV`;
@@ -56,8 +80,9 @@ function ProControlStripImpl(props: Props) {
   return (
     <View style={styles.strip}>
       <View style={[styles.tabs, collapsed && styles.tabsCollapsed]}>
-        {(['GHOST', 'TUNE'] as const).map((t) => {
+        {TABS.map((t) => {
           const active = !collapsed && t === tab;
+          const lit = active || (t === 'LOOK' && lookIsOn(props.look));
           return (
             <Pressable
               key={t}
@@ -70,7 +95,7 @@ function ProControlStripImpl(props: Props) {
               accessibilityState={{ selected: active }}
               style={[styles.tab, active && styles.tabActive]}
             >
-              <View style={[styles.led, active && styles.ledOn]} />
+              <View style={[styles.led, lit && styles.ledOn]} />
               <Text style={[type.label, active && styles.tabTextActive]}>{t}</Text>
             </Pressable>
           );
@@ -89,7 +114,14 @@ function ProControlStripImpl(props: Props) {
           />
         </Pressable>
       </View>
-      {!collapsed && (tab === 'GHOST' ? <GhostPanel {...props} /> : <TunePanel {...props} />)}
+      {!collapsed &&
+        (tab === 'GHOST' ? (
+          <GhostPanel {...props} />
+        ) : tab === 'TUNE' ? (
+          <TunePanel {...props} />
+        ) : (
+          <LookPanel {...props.look} />
+        ))}
     </View>
   );
 }
@@ -231,6 +263,101 @@ function TunePanel({
           </Text>
         </Pressable>
       </View>
+    </View>
+  );
+}
+
+function lookIsOn(look: LookPanelProps) {
+  return look.selected != null;
+}
+
+function LookPanel({
+  looks,
+  selected,
+  onSelect,
+  onImport,
+  onRemove,
+  onExport,
+  intensity,
+  onIntensityChange,
+  display,
+  onToggleDisplay,
+}: LookPanelProps) {
+  const hint =
+    selected == null
+      ? 'PICK A LOOK · LONG-PRESS AN IMPORTED ONE TO REMOVE IT'
+      : 'SHOTS ARE TAGGED WITH THIS LOOK · CHOOSE ON EXPORT FROM THE ALBUM';
+  return (
+    <View style={styles.panel}>
+      <LookChips
+        looks={looks}
+        selectedId={selected?.id ?? null}
+        onSelect={onSelect}
+        onImport={onImport}
+        onRemove={onRemove}
+      />
+      <View style={styles.row}>
+        <Text style={[type.label, styles.rowLabel]}>STRENGTH</Text>
+        <View style={styles.sliderWrap}>
+          <RulerSlider
+            value={Math.round(intensity * 100)}
+            min={0}
+            max={100}
+            step={1}
+            disabled={selected == null}
+            onChange={(v) => onIntensityChange(v / 100)}
+            accessibilityLabel="Look strength"
+            formatValue={(v) => `${v}%`}
+          />
+        </View>
+        <SliderReadout
+          label="LUT"
+          value={`${Math.round(intensity * 100)}%`}
+          accent={selected != null}
+        />
+      </View>
+      <View style={styles.row}>
+        <Pressable
+          onPress={onToggleDisplay}
+          disabled={selected == null}
+          accessibilityRole="switch"
+          accessibilityLabel="Show the look on the viewfinder"
+          accessibilityState={{ checked: display, disabled: selected == null }}
+          style={({ pressed }) => [
+            styles.smallKey,
+            styles.displayKey,
+            display && selected != null && styles.keyActive,
+            pressed && styles.keyPressed,
+            selected == null && styles.disabled,
+          ]}
+        >
+          <Ionicons
+            name={display ? 'eye-outline' : 'eye-off-outline'}
+            size={15}
+            color={display && selected != null ? colors.amber : colors.silver}
+          />
+          <Text
+            style={[type.label, styles.keyLabel, display && selected != null && styles.amber]}
+          >
+            {display ? 'DISPLAY LUT: ON' : 'DISPLAY LUT: OFF'}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => canExportLook(selected) && onExport(selected)}
+          disabled={!canExportLook(selected)}
+          accessibilityRole="button"
+          accessibilityLabel="Export look as .cube"
+          style={({ pressed }) => [
+            styles.smallKey,
+            styles.iconKey,
+            pressed && styles.keyPressed,
+            !canExportLook(selected) && styles.disabled,
+          ]}
+        >
+          <Ionicons name="share-outline" size={15} color={colors.silver} />
+        </Pressable>
+      </View>
+      {hint != null && <Text style={[type.label, styles.hint]}>{hint}</Text>}
     </View>
   );
 }
@@ -383,6 +510,25 @@ const styles = StyleSheet.create({
   keyLabel: {
     color: colors.silver,
     flexShrink: 1,
+  },
+  smallKey: {
+    height: 34,
+    minWidth: 52,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.sm,
+    backgroundColor: colors.chassis,
+    borderWidth: 1,
+    borderColor: colors.bezel,
+  },
+  iconKey: {
+    minWidth: 38,
+  },
+  displayKey: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
   },
   resetChip: {
     minWidth: 76,

@@ -39,7 +39,25 @@ function sanitize(raw: unknown): SavedCameraSettings {
     typeof r.controlsCollapsed === 'boolean'
       ? r.controlsCollapsed
       : DEFAULT_SETTINGS.controlsCollapsed;
-  return { opacity, aspectMode, flash, timer, ghostMode, controlsCollapsed };
+  const lookId =
+    typeof r.lookId === 'string' && r.lookId.length > 0 ? r.lookId : DEFAULT_SETTINGS.lookId;
+  const lookIntensity =
+    typeof r.lookIntensity === 'number' && Number.isFinite(r.lookIntensity)
+      ? Math.min(1, Math.max(0, r.lookIntensity))
+      : DEFAULT_SETTINGS.lookIntensity;
+  const lookDisplay =
+    typeof r.lookDisplay === 'boolean' ? r.lookDisplay : DEFAULT_SETTINGS.lookDisplay;
+  return {
+    opacity,
+    aspectMode,
+    flash,
+    timer,
+    ghostMode,
+    controlsCollapsed,
+    lookId,
+    lookIntensity,
+    lookDisplay,
+  };
 }
 
 export async function loadSettings(): Promise<SavedCameraSettings> {

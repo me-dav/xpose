@@ -56,6 +56,12 @@ export interface SavedCameraSettings {
   ghostMode: GhostMode;
   /** GHOST/TUNE panel folded down to its tab row, giving the viewfinder more room. */
   controlsCollapsed: boolean;
+  /** Live look (LUT) applied to the viewfinder and saved photos; null = none. */
+  lookId: string | null;
+  /** Look strength, 0–1. */
+  lookIntensity: number;
+  /** Show the look on the viewfinder (Blackmagic's "Display LUT"). */
+  lookDisplay: boolean;
 }
 
 export const DEFAULT_SETTINGS: SavedCameraSettings = {
@@ -65,6 +71,9 @@ export const DEFAULT_SETTINGS: SavedCameraSettings = {
   timer: 0,
   ghostMode: 'outline',
   controlsCollapsed: false,
+  lookId: null,
+  lookIntensity: 0.85,
+  lookDisplay: true,
 };
 
 export const NEUTRAL_TUNE: CameraTunePreset = {

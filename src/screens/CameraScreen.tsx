@@ -1,19 +1,19 @@
 import * as Haptics from 'expo-haptics';
 import { ImageManipulator, SaveFormat, type ImageRef } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import * as MediaLibrary from 'expo-media-library';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
   Linking,
+  Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -23,11 +23,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Camera,
   useCameraDevice,
   useCameraPermission,
   usePhotoOutput,
-  type CameraRef,
   type FlashMode,
 } from 'react-native-vision-camera';
 
@@ -38,8 +36,12 @@ import {
 } from '../../modules/subject-cutout';
 import { BottomDeck } from '../components/BottomDeck';
 import { GhostOverlay } from '../components/GhostOverlay';
-import { ProControlStrip } from '../components/ProControlStrip';
+import { LookCamera, type CameraHandle } from '../components/LookCamera';
+import { ProControlStrip, type LookPanelProps } from '../components/ProControlStrip';
 import { TopControlBar } from '../components/TopControlBar';
+import { useAlbum } from '../album/useAlbum';
+import { type Look } from '../looks/looks';
+import { useLooks } from '../looks/useLooks';
 import { colors, radii, spacing, type } from '../theme/dazzTheme';
 import {
   DEFAULT_SETTINGS,
@@ -60,6 +62,8 @@ import {
 } from '../utils/aspectRatio';
 import { computeLensOptions, getNeutralZoom } from '../utils/lens';
 import { loadSettings, saveSettings } from '../utils/storage';
+import AlbumScreen from './AlbumScreen';
+import EditScreen from './EditScreen';
 
 const FLASH_CYCLE: FlashSetting[] = ['off', 'auto', 'on'];
 const TIMER_CYCLE: TimerSetting[] = [0, 3, 5, 10];
@@ -87,7 +91,7 @@ function toFileUri(path: string): string {
 
 export default function CameraScreen() {
   const insets = useSafeAreaInsets();
-  const cameraRef = useRef<CameraRef>(null);
+  const cameraRef = useRef<CameraHandle | null>(null);
 
   // ---- Permissions & devices ---------------------------------------------------------------
   const { hasPermission, requestPermission, canRequestPermission } = useCameraPermission();
@@ -98,6 +102,7 @@ export default function CameraScreen() {
   const canFlip = !!backDevice && !!frontDevice;
 
   const photoOutput = usePhotoOutput({ qualityPrioritization: 'quality', quality: 0.95 });
+  const cameraOutputs = useMemo(() => [photoOutput], [photoOutput]);
 
   // ---- App lifecycle -----------------------------------------------------------------------
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
@@ -114,6 +119,9 @@ export default function CameraScreen() {
   const [timer, setTimer] = useState<TimerSetting>(DEFAULT_SETTINGS.timer);
   const [ghostMode, setGhostMode] = useState<GhostMode>(DEFAULT_SETTINGS.ghostMode);
   const [controlsCollapsed, setControlsCollapsed] = useState(DEFAULT_SETTINGS.controlsCollapsed);
+  const [lookId, setLookId] = useState<string | null>(DEFAULT_SETTINGS.lookId);
+  const [lookIntensity, setLookIntensity] = useState(DEFAULT_SETTINGS.lookIntensity);
+  const [lookDisplay, setLookDisplay] = useState(DEFAULT_SETTINGS.lookDisplay);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,6 +133,9 @@ export default function CameraScreen() {
       setTimer(s.timer);
       setGhostMode(s.ghostMode);
       setControlsCollapsed(s.controlsCollapsed);
+      setLookId(s.lookId);
+      setLookIntensity(s.lookIntensity);
+      setLookDisplay(s.lookDisplay);
       setSettingsLoaded(true);
     });
     return () => {
@@ -135,10 +146,51 @@ export default function CameraScreen() {
   useEffect(() => {
     if (!settingsLoaded) return;
     const id = setTimeout(() => {
-      void saveSettings({ opacity, aspectMode, flash, timer, ghostMode, controlsCollapsed });
+      void saveSettings({
+        opacity,
+        aspectMode,
+        flash,
+        timer,
+        ghostMode,
+        controlsCollapsed,
+        lookId,
+        lookIntensity,
+        lookDisplay,
+      });
     }, 300);
     return () => clearTimeout(id);
-  }, [settingsLoaded, opacity, aspectMode, flash, timer, ghostMode, controlsCollapsed]);
+  }, [
+    settingsLoaded,
+    opacity,
+    aspectMode,
+    flash,
+    timer,
+    ghostMode,
+    controlsCollapsed,
+    lookId,
+    lookIntensity,
+    lookDisplay,
+  ]);
+
+  // ---- Looks (live LUT + PHYSIQUE) and the editor ------------------------------------------
+  const looksApi = useLooks();
+  const { looks, importLook, removeLook, exportLook } = looksApi;
+  const activeLook = useMemo(() => looks.find((l) => l.id === lookId) ?? null, [looks, lookId]);
+  // Photos land in Xpose's own album; Apple Photos only gets what is exported from it.
+  const album = useAlbum();
+  const [albumOpen, setAlbumOpen] = useState(false);
+  const [editItemId, setEditItemId] = useState<string | null>(null);
+  const editItem = editItemId ? (album.items.find((i) => i.id === editItemId) ?? null) : null;
+  // The last capture, offered for editing from the SAVED pill for a moment.
+  const [lastShotId, setLastShotId] = useState<string | null>(null);
+  const [lastShotOffer, setLastShotOffer] = useState(false);
+  const lastShotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (lastShotTimer.current) clearTimeout(lastShotTimer.current);
+    },
+    [],
+  );
 
   // ---- Reference overlay -------------------------------------------------------------------
   const [referencePhoto, setReferencePhoto] = useState<ReferencePhoto | null>(null);
@@ -367,21 +419,18 @@ export default function CameraScreen() {
         refs.push(output);
       }
       const saved = await output.saveAsync({ format: SaveFormat.JPEG, compress: 0.95 });
-
-      const perm = await MediaLibrary.requestPermissionsAsync(true);
-      if (!perm.granted) {
-        Alert.alert(
-          'Photos access needed',
-          'Allow Xpose to add photos to your library to save captures.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Open Settings', onPress: () => void Linking.openSettings() },
-          ],
-        );
-        return;
-      }
-      await MediaLibrary.Asset.create(saved.uri);
+      // The clean shot goes into the album, tagged with the active look (applied on export).
+      const item = album.add(
+        saved.uri,
+        { width: saved.width, height: saved.height },
+        { lookId: activeLook?.id ?? null, lookIntensity, physique: 'off' },
+        { move: true },
+      );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setLastShotId(item.id);
+      setLastShotOffer(true);
+      if (lastShotTimer.current) clearTimeout(lastShotTimer.current);
+      lastShotTimer.current = setTimeout(() => setLastShotOffer(false), 2600);
       flashSaved();
     } catch (e) {
       console.warn('[Xpose] capture failed', e);
@@ -398,7 +447,17 @@ export default function CameraScreen() {
       capturingRef.current = false;
       setIsCapturing(false);
     }
-  }, [device, flash, photoOutput, targetRatio, flashSaved, shutterFlash]);
+  }, [
+    device,
+    flash,
+    photoOutput,
+    targetRatio,
+    flashSaved,
+    shutterFlash,
+    activeLook,
+    lookIntensity,
+    album,
+  ]);
 
   const captureRef = useRef(capture);
   captureRef.current = capture;
@@ -515,6 +574,89 @@ export default function CameraScreen() {
     setControlsCollapsed((c) => !c);
     void Haptics.selectionAsync();
   }, []);
+  const onOpenAlbum = useCallback(() => {
+    setAlbumOpen(true);
+    void Haptics.selectionAsync();
+  }, []);
+  const onCloseAlbum = useCallback(() => {
+    setEditItemId(null);
+    setAlbumOpen(false);
+  }, []);
+  /** Copies library photos into the album so they can be edited and exported too. */
+  const onImportToAlbum = useCallback(async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 1,
+        allowsMultipleSelection: true,
+        selectionLimit: 20,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      for (const asset of result.assets) {
+        album.add(
+          asset.uri,
+          { width: asset.width, height: asset.height },
+          { lookId: null, lookIntensity: lookIntensity, physique: 'off' },
+          { move: false },
+        );
+      }
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e) {
+      Alert.alert('Import failed', e instanceof Error ? e.message : String(e));
+    }
+  }, [album, lookIntensity]);
+  const onEditLastShot = useCallback(() => {
+    if (!lastShotId) return;
+    setLastShotOffer(false);
+    setEditItemId(lastShotId);
+    setAlbumOpen(true);
+  }, [lastShotId]);
+
+  const onSelectLook = useCallback((look: Look | null) => {
+    setLookId(look?.id ?? null);
+    void Haptics.selectionAsync();
+  }, []);
+  const onImportLook = useCallback(async () => {
+    const added = await importLook();
+    if (added) setLookId(added.id);
+  }, [importLook]);
+  const onRemoveLook = useCallback(
+    (look: Look) => {
+      setLookId((id) => (id === look.id ? null : id));
+      removeLook(look);
+    },
+    [removeLook],
+  );
+  const onToggleLookDisplay = useCallback(() => {
+    setLookDisplay((d) => !d);
+    void Haptics.selectionAsync();
+  }, []);
+  const lookPanel = useMemo<LookPanelProps>(
+    () => ({
+      looks,
+      selected: activeLook,
+      onSelect: onSelectLook,
+      onImport: () => void onImportLook(),
+      onRemove: onRemoveLook,
+      onExport: (look) => void exportLook(look),
+      intensity: lookIntensity,
+      onIntensityChange: setLookIntensity,
+      display: lookDisplay,
+      onToggleDisplay: onToggleLookDisplay,
+    }),
+    [
+      looks,
+      activeLook,
+      onSelectLook,
+      onImportLook,
+      onRemoveLook,
+      exportLook,
+      lookIntensity,
+      lookDisplay,
+      onToggleLookDisplay,
+    ],
+  );
+
   const onExposureChange = useCallback(
     (ev: number) => setExposureBias(Math.min(maxEV, Math.max(minEV, ev))),
     [minEV, maxEV],
@@ -543,7 +685,7 @@ export default function CameraScreen() {
     );
   }
 
-  const isActive = appActive && !!device;
+  const isActive = appActive && !!device && !albumOpen;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -558,6 +700,8 @@ export default function CameraScreen() {
         onCycleTimer={onCycleTimer}
         onCycleAspect={onCycleAspect}
         onFlip={onFlip}
+        onOpenAlbum={onOpenAlbum}
+        albumCount={album.items.length}
       />
 
       <View style={styles.viewfinderArea} onLayout={onContainerLayout}>
@@ -571,17 +715,16 @@ export default function CameraScreen() {
             {device ? (
               <GestureDetector gesture={tapGesture}>
                 <View style={StyleSheet.absoluteFill} collapsable={false}>
-                  <Camera
-                    ref={cameraRef}
+                  <LookCamera
+                    cameraRef={cameraRef}
                     style={StyleSheet.absoluteFill}
                     isActive={isActive}
                     device={device}
-                    outputs={[photoOutput]}
-                    resizeMode="cover"
+                    outputs={cameraOutputs}
                     zoom={zoom}
                     exposure={clampedExposure}
-                    enableNativeTapToFocusGesture={false}
-                    enableNativeZoomGesture={false}
+                    lut={lookDisplay ? (activeLook?.lut ?? null) : null}
+                    intensity={lookIntensity}
                   />
                 </View>
               </GestureDetector>
@@ -633,8 +776,8 @@ export default function CameraScreen() {
           </View>
         )}
 
-        <View pointerEvents="none" style={styles.hud}>
-          <View style={styles.hudChip}>
+        <View pointerEvents="box-none" style={styles.hud}>
+          <View pointerEvents="none" style={styles.hudChip}>
             <View style={[styles.hudLed, referencePhoto && isLocked && styles.hudLedOn]} />
             <Text style={type.label}>
               {!referencePhoto
@@ -646,8 +789,19 @@ export default function CameraScreen() {
                     : 'GHOST LIVE'}
             </Text>
           </View>
-          <Animated.View style={[styles.savedPill, savedStyle]}>
-            <Text style={[type.label, styles.savedText]}>● SAVED</Text>
+          <Animated.View
+            pointerEvents={lastShotOffer ? 'auto' : 'none'}
+            style={[styles.savedPill, savedStyle]}
+          >
+            <Pressable
+              onPress={onEditLastShot}
+              disabled={!lastShotOffer}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Saved to the Xpose album. Edit this photo"
+            >
+              <Text style={[type.label, styles.savedText]}>● IN ALBUM · EDIT ›</Text>
+            </Pressable>
           </Animated.View>
         </View>
       </View>
@@ -676,6 +830,7 @@ export default function CameraScreen() {
         whiteBalanceKelvin={whiteBalanceKelvin}
         supportsWhiteBalance={supportsWhiteBalance}
         onWhiteBalanceChange={setWhiteBalanceKelvin}
+        look={lookPanel}
       />
 
       <View style={{ paddingBottom: insets.bottom, backgroundColor: colors.chassis }}>
@@ -692,6 +847,38 @@ export default function CameraScreen() {
           onSelectLens={onSelectLens}
         />
       </View>
+
+      <Modal
+        visible={albumOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => (editItem ? setEditItemId(null) : onCloseAlbum())}
+      >
+        {/* Modals render outside the app's root view, so gestures need their own root. */}
+        <GestureHandlerRootView style={styles.root}>
+          {editItem ? (
+            <EditScreen
+              key={editItem.id}
+              item={editItem}
+              looksApi={looksApi}
+              onCommit={(edit) => album.update(editItem.id, edit)}
+              onDelete={() => {
+                album.remove([editItem.id]);
+                setEditItemId(null);
+              }}
+              onClose={() => setEditItemId(null)}
+            />
+          ) : (
+            <AlbumScreen
+              album={album}
+              looks={looks}
+              onOpen={(item) => setEditItemId(item.id)}
+              onImport={() => void onImportToAlbum()}
+              onClose={onCloseAlbum}
+            />
+          )}
+        </GestureHandlerRootView>
+      </Modal>
     </View>
   );
 }

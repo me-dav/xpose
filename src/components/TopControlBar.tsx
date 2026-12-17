@@ -16,6 +16,9 @@ interface Props {
   onCycleTimer: () => void;
   onCycleAspect: () => void;
   onFlip: () => void;
+  /** Opens Xpose's own album (photos land there before going to Apple Photos). */
+  onOpenAlbum: () => void;
+  albumCount: number;
 }
 
 const FLASH_LABEL: Record<FlashSetting, string> = { off: 'OFF', auto: 'AUTO', on: 'ON' };
@@ -42,6 +45,8 @@ function TopControlBarImpl({
   onCycleTimer,
   onCycleAspect,
   onFlip,
+  onOpenAlbum,
+  albumCount,
 }: Props) {
   const flashActive = hasFlash && flash !== 'off';
   return (
@@ -84,6 +89,15 @@ function TopControlBarImpl({
         disabled={disabled || !canFlip}
         onPress={onFlip}
         accessibilityLabel="Flip camera"
+      />
+      <ControlButton
+        label="ALBUM"
+        value={albumCount > 999 ? '999+' : String(albumCount)}
+        icon="albums-outline"
+        active={false}
+        disabled={disabled}
+        onPress={onOpenAlbum}
+        accessibilityLabel={`Open the Xpose album, ${albumCount} photos`}
       />
     </View>
   );
@@ -137,7 +151,7 @@ const styles = StyleSheet.create({
   },
   button: {
     alignItems: 'center',
-    minWidth: 56,
+    minWidth: 52,
     paddingVertical: spacing.xs,
   },
   buttonValue: {
